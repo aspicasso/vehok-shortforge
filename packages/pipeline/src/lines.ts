@@ -1,0 +1,57 @@
+/**
+ * แบ่งคำเป็นบรรทัดซับ "บรรทัดเดียว" ตามความกว้างจริงของฟอนต์
+ * กติกา: ห้ามลดขนาดฟอนต์เพื่อยัดคำ ถ้ายาวเกินให้ขึ้นท่อนใหม่ที่ขอบคำ
+ */
+import type { SubtitleLine, WordTiming } from '@vehok/blueprint';
+import { visibleLength } from './thai.ts';
+
+export type Measure = (text: string) => number;
+
+export interface ChunkOptions {
+  maxWidth: number;
+  /** ถ้าบรรทัดยาวถึงจำนวนตัวอักษรนี้แล้วเจอช่องว่าง ให้ตัดบรรทัดตรงนั้น (ท่อนละราว 8–12 ตัว) */
+  softChars?: number;
+}
+
+export function chunkWords(words: WordTiming[], measure: Measure, opts: ChunkOptions): SubtitleLine[] {
+  const soft = opts.softChars ?? 9;
+  const lines: SubtitleLine[] = [];
+  let cur: WordTiming[] = [];
+
+  const text = (ws: WordTiming[]) => ws.map((w) => w.text).join('').trim();
+  const close = () => {
+    if (cur.length === 0) return;
+    lines.push({ start_ms: cur[0].start_ms, end_ms: cur[cur.length - 1].end_ms, words: cur });
+    cur = [];
+  };
+
+  for (const w of words) {
+    if (cur.length > 0 && measure(text([...cur, w])) > opts.maxWidth) close();
+    cur.push(w);
+    if (/\s$/.test(w.text) && visibleLength(text(cur)) >= soft) close();
+  }
+  close();
+
+  // ตัดช่องว่างท้ายบรรทัดออกจากคำสุดท้าย (ไม่ให้ไปดันตำแหน่งกึ่งกลาง)
+  for (const l of lines) {
+    const last = l.words[l.words.length - 1];
+    l.words[l.words.length - 1] = { ...last, text: last.text.trimEnd() || last.text };
+  }
+  return lines;
+}
+
+/** บรรทัดจาก Blueprint ที่กว้างเกินจะถูกแบ่งใหม่ ส่วนบรรทัดที่พอดีอยู่ตามเดิม */
+export function refitLines(lines: SubtitleLine[], measure: Measure, opts: ChunkOptions): { lines: SubtitleLine[]; split: number } {
+  const out: SubtitleLine[] = [];
+  let split = 0;
+  for (const line of lines) {
+    const full = line.words.map((w) => w.text).join('').trim();
+    if (measure(full) <= opts.maxWidth) {
+      out.push(line);
+      continue;
+    }
+    split++;
+    out.push(...chunkWords(line.words, measure, opts));
+  }
+  return { lines: out, split };
+}
