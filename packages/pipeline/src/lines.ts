@@ -13,8 +13,29 @@ export interface ChunkOptions {
   softChars?: number;
 }
 
-export function chunkWords(words: WordTiming[], measure: Measure, opts: ChunkOptions): SubtitleLine[] {
+/**
+ * คำละตินที่กว้างเกินบรรทัดเดียว (AndroidHeadlines) แยกที่ตัวพิมพ์ใหญ่ แบ่งเวลาตามจำนวนตัวอักษร
+ * คำที่แยกไม่ได้ปล่อยไว้ตามเดิม (ตัวสร้าง .ass จะเตือน)
+ */
+function splitWideWords(words: WordTiming[], measure: Measure, maxWidth: number): WordTiming[] {
+  return words.flatMap((w) => {
+    if (measure(w.text.trim()) <= maxWidth) return [w];
+    const parts = w.text.split(/(?<=[a-z0-9])(?=[A-Z])/);
+    if (parts.length < 2) return [w];
+    const total = parts.reduce((a, p) => a + p.length, 0);
+    let acc = 0;
+    return parts.map((text, i) => {
+      const start_ms = Math.round(w.start_ms + ((w.end_ms - w.start_ms) * acc) / total);
+      acc += text.length;
+      const end_ms = i === parts.length - 1 ? w.end_ms : Math.round(w.start_ms + ((w.end_ms - w.start_ms) * acc) / total);
+      return { text, start_ms, end_ms };
+    });
+  });
+}
+
+export function chunkWords(input: WordTiming[], measure: Measure, opts: ChunkOptions): SubtitleLine[] {
   const soft = opts.softChars ?? 9;
+  const words = splitWideWords(input, measure, opts.maxWidth);
   const lines: SubtitleLine[] = [];
   let cur: WordTiming[] = [];
 

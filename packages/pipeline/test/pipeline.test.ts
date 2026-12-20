@@ -47,6 +47,17 @@ describe('lines', () => {
   });
 });
 
+describe('lines: คำละตินยาวเกินบรรทัด', () => {
+  it('แยก camelCase ที่ตัวพิมพ์ใหญ่ และเวลาต่อกันครบ', () => {
+    const lines = chunkWords([{ text: 'AndroidHeadlines ', start_ms: 1000, end_ms: 2600 }], fakeMeasure, { maxWidth: 600 });
+    const words = lines.flatMap((l) => l.words);
+    expect(words.map((w) => w.text.trim())).toEqual(['Android', 'Headlines']);
+    expect(words[0].start_ms).toBe(1000);
+    expect(words[1].start_ms).toBe(words[0].end_ms);
+    expect(words[1].end_ms).toBe(2600);
+  });
+});
+
 describe('ass', () => {
   it('แปลงสีและเวลาเป็นรูปแบบของ ASS', () => {
     expect(assColor('#FFD400')).toBe('&H0000D4FF&');

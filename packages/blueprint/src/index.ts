@@ -73,6 +73,11 @@ export const ShotRefSchema = z.object({
   out_end_ms: Ms,
   crop: CropBoxSchema,
   motion: ShotMotionSchema,
+  /**
+   * crop (ค่าเริ่มต้น) = ตัดให้เต็มกรอบภาพ · contain = เห็นทั้งเฟรม (หลังครอป) วางบนภาพเดียวกันที่เบลอ
+   * ใช้กับกราฟ กราฟิก ตาราง ที่ตัดขอบแล้วข้อมูลหาย
+   */
+  fit: z.enum(['crop', 'contain']).optional(),
 });
 
 /** 1 ช่วงของ timeline = 1 ย่อหน้าของบท */
