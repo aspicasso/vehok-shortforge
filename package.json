@@ -1,0 +1,12 @@
+{
+  "name": "vehok-shortforge",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @vehok/desktop-ui",
+    "build": "npm run typecheck -w @vehok/blueprint && npm run build -w @vehok/desktop-ui",
+    "preview": "npm run preview -w @vehok/desktop-ui",
+    "test": "npm run test -w @vehok/desktop-ui"
+  }
+}
