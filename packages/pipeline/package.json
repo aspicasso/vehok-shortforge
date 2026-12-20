@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@vehok/blueprint": "*",
     "opentype.js": "^1.3.4",
     "zod": "^4.6.7"
