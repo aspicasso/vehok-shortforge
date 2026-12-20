@@ -15,8 +15,14 @@ export interface RunOptions {
   onStderrLine?: (line: string) => void;
 }
 
-export const FFMPEG = process.env.SHORTFORGE_FFMPEG ?? 'ffmpeg';
-export const FFPROBE = process.env.SHORTFORGE_FFPROBE ?? 'ffprobe';
+export let FFMPEG = process.env.SHORTFORGE_FFMPEG ?? 'ffmpeg';
+export let FFPROBE = process.env.SHORTFORGE_FFPROBE ?? 'ffprobe';
+
+/** โปรแกรมเดสก์ท็อปตั้งที่อยู่ ffmpeg จากหน้าตั้งค่า (ว่าง = หาใน PATH) */
+export function setFfmpegPaths(ffmpegPath?: string | null, ffprobePath?: string | null): void {
+  FFMPEG = ffmpegPath || process.env.SHORTFORGE_FFMPEG || 'ffmpeg';
+  FFPROBE = ffprobePath || (ffmpegPath ? ffmpegPath.replace(/ffmpeg(\.exe)?$/i, (_m, e) => `ffprobe${e ?? ''}`) : null) || process.env.SHORTFORGE_FFPROBE || 'ffprobe';
+}
 
 export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {

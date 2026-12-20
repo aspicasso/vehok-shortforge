@@ -6,4 +6,10 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      // index.html = ม็อกอัปเดิม · studio.html = หน้าจอของโปรแกรม ShortForge Desktop
+      input: { main: 'index.html', studio: 'studio.html' },
+    },
+  },
 });

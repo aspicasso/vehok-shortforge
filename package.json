@@ -5,7 +5,9 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "dev": "npm run dev -w @vehok/desktop-ui",
-    "build": "npm run typecheck -w @vehok/blueprint && npm run typecheck -w @vehok/pipeline && npm run build -w @vehok/desktop-ui",
+    "build": "npm run typecheck -w @vehok/blueprint && npm run typecheck -w @vehok/pipeline && npm run typecheck -w @vehok/desktop && npm run build -w @vehok/desktop-ui",
+    "app": "npm run build -w @vehok/desktop-ui && npm run start -w @vehok/desktop",
+    "installer": "npm run build && npm run dist -w @vehok/desktop",
     "preview": "npm run preview -w @vehok/desktop-ui",
     "test": "npm run test -w @vehok/desktop-ui && npm run test -w @vehok/pipeline",
     "demo": "npm run demo -w @vehok/pipeline --"

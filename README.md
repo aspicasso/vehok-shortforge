@@ -5,9 +5,46 @@
 เพื่อให้แต่ละชอร์ตต่างจากต้นฉบับ รายละเอียดผลิตภัณฑ์อยู่ใน [`Neon-0-vehok_shortforge_prd.md`](./Neon-0-vehok_shortforge_prd.md)
 
 > **สถานะตอนนี้**
-> - ม็อกอัป UI ที่คลิกได้ครบ 6 ขั้น ใช้ข้อมูลตัวอย่าง (ยังไม่ต่อกับเครื่องประมวลผลจริง)
-> - Local Media Engine (`packages/pipeline`) ทำดัชนีวิดีโอและเรนเดอร์ Blueprint เป็น MP4 9:16 ได้จริงด้วย FFmpeg
-> - ยังไม่มี backend, ยังไม่เรียก AI API (Vision / เขียนบท / TTS) และไม่เก็บความลับใดๆ
+> - **ShortForge Desktop alpha** (`apps/desktop`, Electron): ทำงานจริงบนโฟลเดอร์ตอนในเครื่อง 5 ขั้น
+>   หาไฟล์ตอน → AI แต่งบท Short (Claude) → เลือกเรื่อง → เจนเสียง (Google Cloud TTS / ElevenLabs) → ตัดต่อ
+> - ใช้ API key ของผู้ใช้เอง เข้ารหัสเก็บในเครื่อง (ยังไม่มี backend และระบบเครดิตของ Vehok)
+> - ม็อกอัป UI เดิม (`index.html`) ยังอยู่ ใช้ข้อมูลตัวอย่าง
+
+## ShortForge Desktop (Windows)
+
+สร้างไฟล์ติดตั้ง:
+
+```bash
+npm install
+npm run installer
+```
+
+ได้ `apps/desktop/release/ShortForge-Setup-<version>.exe` (ยังไม่มีลายเซ็นดิจิทัล Windows จะเตือน SmartScreen ให้กด More info → Run anyway)
+
+รันแบบพัฒนา (ไม่ต้องติดตั้ง): `npm run app`
+
+ต้องมีในเครื่อง: FFmpeg 7.1 ขึ้นไปใน PATH (หรือเลือก `ffmpeg.exe` ในหน้าตั้งค่า)
+
+ตั้งค่าครั้งแรกในโปรแกรม:
+
+| ช่อง | ใส่อะไร |
+| :--- | :--- |
+| Claude API key | สำหรับแต่งบท (โมเดล `claude-opus-5-5`) |
+| Google Cloud API key | เปิด Cloud Text-to-Speech API ในโปรเจกต์ก่อน (เสียงแบบพื้นฐาน) |
+| ElevenLabs API key | ไม่บังคับ (เสียงแบบโปร) |
+| โฟลเดอร์ชุดกราฟิก | โฟลเดอร์ที่มีฟอนต์ Sarabun, `*_bg.jpg`, `PS-Logo-Short.png` และไฟล์กฎ `…Script Writer….txt` (หาให้เองจากชื่อไฟล์) |
+
+ไฟล์ที่โปรแกรมเขียน อยู่ใน `<โฟลเดอร์ตอน>\ShortForge\` เท่านั้น ไม่แก้ไฟล์ของห้องอื่น:
+
+```
+ShortForge\script\PS035-S11_สาระ.txt   บทที่ AI แต่ง (บล็อกส่งต่อแบบเดียวกับห้องเขียนบท)
+ShortForge\voice\PS035-S11_สาระ.wav    เสียงพากย์
+ShortForge\video\PS035-S11.mp4         คลิปที่ตัดแล้ว (+ .blueprint.json)
+```
+
+ดัชนีช็อตและไฟล์ทำงานชั่วคราวเก็บในแคชของเครื่อง (`%APPDATA%\Vehok ShortForge\cache`) ไม่ลง Google Drive
+
+บทของห้องเขียนบทเดิม (`Short\script\`) เลือกมาเจนเสียงและตัดต่อได้เหมือนกัน ถ้ามีเสียงชื่อเดียวกันวางข้างไฟล์บท โปรแกรมจะใช้เสียงนั้น
 
 ## วิธีรัน
 
@@ -34,7 +71,10 @@ npm run dev
 ## โครงสร้าง
 
 ```
-apps/desktop-ui/        Vite + React + TypeScript + Tailwind CSS (ม็อกอัป UI)
+apps/desktop/           Electron main + preload (ShortForge Desktop) · build.mjs รวมโค้ดด้วย esbuild
+apps/desktop-ui/        Vite + React + TypeScript + Tailwind CSS
+  studio.html, src/studio/   หน้าจอของโปรแกรมจริง 5 ขั้น
+  index.html            ม็อกอัป UI เดิม
   src/i18n/th.ts        ข้อความ UI ทั้งหมดอยู่ไฟล์เดียว (เพิ่ม en.ts ภายหลังได้)
   src/data/sample.ts    ข้อมูลตัวอย่าง: สารคดีเครื่องยนต์เจ็ท 10 เรื่อง 40 ช็อต
   src/state/store.tsx   สถานะทั้งแอป (อยู่ในหน่วยความจำ)
@@ -45,6 +85,10 @@ apps/desktop-ui/        Vite + React + TypeScript + Tailwind CSS (ม็อก�
   src/screens/          หน้าจอ 6 ขั้น + ล็อกอิน + ตั้งค่า
 packages/blueprint/     ชนิด TypeScript + zod schema ของ Edit Blueprint JSON
 packages/pipeline/      Local Media Engine: ทำดัชนีวิดีโอ จับเวลาเสียงพากย์ เรนเดอร์ MP4 (FFmpeg + libass)
+  src/episode.ts        อ่านโฟลเดอร์ตอน Plainsight
+  src/writer.ts         แต่งบท Short ด้วย Claude ตามไฟล์กฎห้องเขียนบท
+  src/tts.ts            เจนเสียงทีละย่อหน้า (Google Cloud TTS / ElevenLabs)
+  src/shortbuild.ts     บล็อกส่งต่อ + เสียง + ดัชนี → Blueprint
 docs/screenshots/       ภาพหน้าจอของม็อกอัป
 ```
 
