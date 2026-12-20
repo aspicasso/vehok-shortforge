@@ -4,7 +4,7 @@
  * 2) ในแต่ละย่อหน้า แบ่งเวลาให้คำตามสัดส่วนจำนวนตัวอักษรที่มองเห็น
  * ถ้ามี word timestamps จาก TTS/Whisper ภายหลัง ให้ใช้แทนขั้นที่ 2 ได้เลย
  */
-import type { Blueprint, SubtitleLine, WordTiming } from '@vehok/blueprint';
+import { msToTimecode, timecodeToMs, type Blueprint, type SubtitleLine, type WordTiming } from '@vehok/blueprint';
 import { chunkWords, type Measure } from './lines.ts';
 import { ffmpeg } from './proc.ts';
 import { probe } from './probe.ts';
@@ -155,7 +155,9 @@ export function retimeBlueprint(bp: Blueprint, aligned: AlignResult): Blueprint 
     const shots = seg.shots.map((s, j) => {
       const out_start_ms = j === 0 ? p.start_ms : mapTime(s.out_start_ms);
       const out_end_ms = j === seg.shots.length - 1 ? p.end_ms : mapTime(s.out_end_ms);
-      return { ...s, out_start_ms, out_end_ms };
+      // ภาพเล่นความเร็วจริง: ช่วงในต้นฉบับยืด/หดตามเวลาบนจอใหม่ (ตัวเรนเดอร์ค้างเฟรมถ้าต้นฉบับหมดก่อน)
+      const srcStart = timecodeToMs(s.source_start);
+      return { ...s, out_start_ms, out_end_ms, source_end: msToTimecode(srcStart + (out_end_ms - out_start_ms)) };
     });
     return { ...seg, start_ms: p.start_ms, end_ms: p.end_ms, shots, subtitle_lines: p.lines };
   });

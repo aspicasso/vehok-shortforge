@@ -15,11 +15,55 @@ const INVISIBLE = new RegExp(`[${COMBINING}\\s]`, 'g');
 const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
 
 /**
+ * คำที่ต้องอยู่ด้วยกันเสมอ: พจนานุกรมของ Intl.Segmenter ตัดผิด (คอนกรีต → คอ|นก|รีต)
+ * หรือคำประสม/วลีที่แยกบรรทัดแล้วอ่านผิดความหมาย (รองเท้า|แตะ, รวม|ถึง)
+ * เพิ่มคำของช่องหรือของตอนได้ด้วย addThaiWords()
+ */
+const KEEP_TOGETHER = new Set<string>([
+  'คอนกรีต', 'อะลูมิเนียม', 'อะลูมิเนียม', 'เซนติเมตร', 'มิลลิเมตร', 'กิโลกรัม', 'ออสเตรเลีย',
+  'รองเท้าแตะ', 'กระเป๋าเดินทาง', 'รวมถึง', 'ส่วนตัว', 'ส่วนใหญ่', 'ใบถูก', 'ใบแพง',
+  'โพลีคาร์บอเนต', 'อะโนไดซ์', 'แบตเตอรี่', 'เทอร์ไบน์',
+]);
+
+export function addThaiWords(words: Iterable<string>): void {
+  for (const w of words) if (w.trim()) KEEP_TOGETHER.add(w.trim());
+}
+
+/** รวมชิ้นที่คร่อมคำใน KEEP_TOGETHER ให้เป็นชิ้นเดียว (ข้อความรวมยังเท่าเดิมทุกตัวอักษร) */
+function mergeKeepTogether(tokens: string[]): string[] {
+  const text = tokens.join('');
+  // ขอบเขตระหว่างชิ้น i กับ i+1 อยู่ที่ตำแหน่ง ends[i]
+  const ends: number[] = [];
+  let pos = 0;
+  for (const t of tokens) ends.push((pos += t.length));
+  const joinAfter = new Set<number>();
+  for (const word of KEEP_TOGETHER) {
+    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+      const stop = at + word.length;
+      ends.forEach((e, i) => {
+        if (e > at && e < stop) joinAfter.add(i);
+      });
+    }
+  }
+  const out: string[] = [];
+  tokens.forEach((t, i) => {
+    if (i > 0 && joinAfter.has(i - 1)) out[out.length - 1] += t;
+    else out.push(t);
+  });
+  return out;
+}
+
+/**
  * คืนรายการคำที่ต่อกันแล้วได้ข้อความเดิมทุกตัวอักษร
  * - ช่องว่างและเครื่องหมายวรรคตอนเกาะท้ายคำก่อนหน้า
  * - สัญลักษณ์เงินเกาะหน้าตัวเลขที่ตามมา และตัวเลขพร้อมหน่วยนับเป็นคำเดียว ($5,899 · 80%)
+ * - คำใน KEEP_TOGETHER ไม่ถูกแยก
  */
 export function segmentThaiWords(text: string): string[] {
+  return mergeKeepTogether(segmentRaw(text));
+}
+
+function segmentRaw(text: string): string[] {
   const out: string[] = [];
   for (const { segment } of segmenter.segment(text)) {
     const last = out[out.length - 1];

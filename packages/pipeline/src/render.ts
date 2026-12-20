@@ -49,6 +49,10 @@ const sec = (ms: number) => (ms / 1000).toFixed(3);
 
 interface FlatShot extends ShotRef {
   durMs: number;
+  /** จำนวนเฟรมของช็อต = เฟรมที่ปัดแล้วของจุดจบ − ของจุดเริ่ม (รวมทั้งคลิปจึงไม่คลาดสะสม) */
+  frames: number;
+  /** ความยาวช่วงภาพในต้นฉบับ (source_end − source_start) */
+  srcMs: number;
 }
 
 /** ครอปตามสัดส่วนของเฟรมต้นฉบับ แล้วปรับให้ได้สัดส่วนของกรอบภาพปลายทางพอดี (ตัดส่วนเกินจากกึ่งกลาง) */
@@ -114,10 +118,30 @@ function shotFilter(input: number, shot: FlatShot, src: MediaInfo, pic: Box, fps
   parts.push(
     `fps=${fps},setsar=1,format=yuv420p,`,
     // ต้นฉบับสั้นกว่าที่ต้องใช้ → ค้างเฟรมสุดท้าย (ไม่ยืดหรือเร่งภาพ)
-    `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},trim=duration=${d.toFixed(3)},setpts=PTS-STARTPTS`,
+    // ใช้ภาพแค่ source_start..source_end ตาม Blueprint (ไม่ล้นไปฉากถัดไป) ถ้าช่วงนั้นสั้นกว่าเวลาบนจอ ค้างเฟรมสุดท้าย
+    // แล้วตัดเป็นจำนวนเฟรมเต็ม (นับสะสมจากต้นคลิป) ไม่งั้นเศษเฟรมของแต่ละช็อตหายไปรวมกันหลายเฟรม
+    `trim=duration=${(shot.srcMs / 1000).toFixed(3)},setpts=PTS-STARTPTS,`,
+    `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},trim=end_frame=${shot.frames},setpts=PTS-STARTPTS`,
     `[${label}]`,
   );
   return parts.join('');
+}
+
+interface LoudnessMeasure {
+  input_i: string;
+  input_tp: string;
+  input_lra: string;
+  input_thresh: string;
+  target_offset: string;
+}
+
+/** รอบแรกของ loudnorm: วัดความดังของเสียงพากย์ (คืน null ถ้าวัดไม่ได้ เช่น เสียงเงียบทั้งไฟล์) */
+async function measureLoudness(file: string, durMs: number): Promise<LoudnessMeasure | null> {
+  const res = await ffmpeg(['-i', file, '-t', sec(durMs), '-af', 'aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-']);
+  const json = /\{[^{}]*"input_i"[^{}]*\}/.exec(res.stderr)?.[0];
+  if (!json) return null;
+  const m = JSON.parse(json) as LoudnessMeasure;
+  return Number.isFinite(Number(m.input_i)) ? m : null;
 }
 
 export async function renderBlueprint(bp: Blueprint, opts: RenderOptions): Promise<RenderReport> {
@@ -171,14 +195,27 @@ export async function renderBlueprint(bp: Blueprint, opts: RenderOptions): Promi
     args.push('-f', 'lavfi', '-t', sec(totalMs), '-i', `color=c=0x0B0D12:s=1080x1920:r=${fps}`);
   }
 
-  const shots: FlatShot[] = bp.timeline.flatMap((seg) => seg.shots.map((s) => ({ ...s, durMs: s.out_end_ms - s.out_start_ms })));
+  const toFrame = (ms: number) => Math.round((ms * fps) / 1000);
+  const shots: FlatShot[] = bp.timeline.flatMap((seg) =>
+    seg.shots.map((s) => ({
+      ...s,
+      durMs: s.out_end_ms - s.out_start_ms,
+      frames: Math.max(1, toFrame(s.out_end_ms) - toFrame(s.out_start_ms)),
+      srcMs: Math.max(1000 / fps, timecodeToMs(s.source_end) - timecodeToMs(s.source_start)),
+    })),
+  );
+  for (const s of shots) {
+    if (s.srcMs + 1000 / fps < s.durMs) {
+      warnings.push(`ช็อต ${s.shot_id} มีภาพ ${(s.srcMs / 1000).toFixed(1)} วินาที แต่ต้องอยู่บนจอ ${(s.durMs / 1000).toFixed(1)} วินาที จึงค้างเฟรมสุดท้าย`);
+    }
+  }
   const shotIdx: number[] = [];
   for (const s of shots) {
     const start = timecodeToMs(s.source_start);
     if (start >= src.durationMs) throw new Error(`ช็อต ${s.shot_id} เริ่มที่ ${s.source_start} เกินความยาวคลิปต้นฉบับ`);
     shotIdx.push(n++);
     // -ss ก่อน -i = seek เร็ว; อ่านเผื่อ 0.5 วินาทีแล้วตัดด้วย trim ให้ตรงเฟรม
-    args.push('-ss', sec(start), '-t', sec(s.durMs + 500), '-i', resolve(opts.source));
+    args.push('-ss', sec(start), '-t', sec(s.srcMs + 500), '-i', resolve(opts.source));
   }
 
   const voiceFile = opts.voice ? resolve(opts.voice) : null;
@@ -229,12 +266,20 @@ export async function renderBlueprint(bp: Blueprint, opts: RenderOptions): Promi
   }
 
   // ---- เสียง ----
-  const loud = 'loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.89';
+  // เผื่อ headroom ให้ตัวเข้ารหัส AAC: ถ้าจำกัดที่ −1 dB พอดี true peak หลังเข้ารหัสจะเกิน −1 dBTP
+  const loud = 'loudnorm=I=-14:TP=-2:LRA=11,alimiter=limit=0.75:level=false';
   if (voiceFile) {
-    filters.push(`[${voiceIdx}:a]aresample=48000,atrim=0:${sec(voiceMs)},${loud},apad=whole_dur=${sec(totalMs)},atrim=0:${sec(totalMs)}[aout]`);
+    // loudnorm 2 รอบ: วัดก่อน แล้วปรับแบบเชิงเส้น ได้ −14 LUFS ตรงกว่าแบบรอบเดียวโดยไม่บีบเสียงพากย์
+    const m = await measureLoudness(voiceFile, voiceMs);
+    const twoPass = m
+      ? `loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,alimiter=limit=0.84:level=false`
+      : loud;
+    filters.push(`[${voiceIdx}:a]aresample=48000,atrim=0:${sec(voiceMs)},${twoPass},apad=whole_dur=${sec(totalMs)},atrim=0:${sec(totalMs)}[aout]`);
   } else if (bp.audio_mode === 'original_recut' && src.hasAudio) {
     shots.forEach((s, i) =>
-      filters.push(`[${shotIdx[i]}:a]aresample=48000,apad,atrim=duration=${sec(s.durMs)},asetpts=PTS-STARTPTS[a${i}]`),
+      filters.push(
+        `[${shotIdx[i]}:a]aresample=48000,atrim=duration=${sec(s.srcMs)},apad,atrim=duration=${sec(s.durMs)},asetpts=PTS-STARTPTS[a${i}]`,
+      ),
     );
     filters.push(
       `${shots.map((_, i) => `[a${i}]`).join('')}concat=n=${shots.length}:v=0:a=1,${loud},apad=whole_dur=${sec(totalMs)},atrim=0:${sec(totalMs)}[aout]`,
