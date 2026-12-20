@@ -121,3 +121,36 @@ function loadFont(file: string): opentype.Font {
 export function measureText(file: string, text: string, sizePx: number): number {
   return loadFont(file).getAdvanceWidth(text, sizePx, { kerning: true });
 }
+
+/** ค่าวัดของฟอนต์ หน่วยเป็นสัดส่วนของ em */
+export interface FontMetrics {
+  /** \fs ของ libass = ความสูง winAscent+winDescent ไม่ใช่ em → ต้องคูณค่านี้เพื่อให้ได้ em เท่า px ที่ต้องการ */
+  assScale: number;
+  /** winAscent: จากขอบบนกล่องบรรทัดของ libass ถึง baseline */
+  boxAscent: number;
+  /** winDescent: จาก baseline ถึงขอบล่างกล่องบรรทัด */
+  boxDescent: number;
+  /** hhea ascender / descender: ขอบเขตที่ตัวอักษรไทย (รวมวรรณยุกต์) ใช้จริง */
+  ascender: number;
+  descender: number;
+}
+
+/**
+ * Sarabun: winAscent+winDescent = 1.853 em → ถ้าใส่ \fs112 ตรงๆ ตัวอักษรจะเหลือ em ราว 60px
+ * (วัดจริงด้วย libass 0.17.5: กว้าง 408px เทียบกับ 775px ที่ em 112px)
+ */
+export function fontMetrics(file: string): FontMetrics {
+  const f = loadFont(file);
+  const upem = f.unitsPerEm;
+  const os2 = f.tables.os2 as unknown as { usWinAscent?: number; usWinDescent?: number } | undefined;
+  const hhea = f.tables.hhea as unknown as { ascender: number; descender: number };
+  const winA = os2?.usWinAscent || hhea.ascender;
+  const winD = os2?.usWinDescent || -hhea.descender;
+  return {
+    assScale: (winA + winD) / upem,
+    boxAscent: winA / upem,
+    boxDescent: winD / upem,
+    ascender: hhea.ascender / upem,
+    descender: hhea.descender / upem,
+  };
+}

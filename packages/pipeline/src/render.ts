@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { timecodeToMs, validateBlueprint, type Blueprint, type ShotRef } from '@vehok/blueprint';
 import { buildAss } from './ass.ts';
-import { measureText, resolveFont, type ResolvedFont } from './fonts.ts';
+import { fontMetrics, measureText, resolveFont, type ResolvedFont } from './fonts.ts';
 import { LAYOUTS, type Box } from './layout.ts';
 import { ffmpeg } from './proc.ts';
 import { probe, type MediaInfo } from './probe.ts';
@@ -79,8 +79,33 @@ function cropExpr(shot: ShotRef, src: MediaInfo, target: Box): { w: number; h: n
 
 /** filter ของ 1 ช็อต: ครอป → การเคลื่อนไหว → ขนาดกรอบภาพ → ความยาวตรงตาม Blueprint */
 function shotFilter(input: number, shot: FlatShot, src: MediaInfo, pic: Box, fps: number, label: string): string {
-  const c = cropExpr(shot, src, pic);
   const d = shot.durMs / 1000;
+  const tail = [
+    `fps=${fps},setsar=1,format=yuv420p,`,
+    `trim=duration=${(shot.srcMs / 1000).toFixed(3)},setpts=PTS-STARTPTS,`,
+    `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},trim=end_frame=${shot.frames},setpts=PTS-STARTPTS`,
+  ].join('');
+
+  if (shot.fit === 'contain') {
+    // เห็นทั้งเฟรม (หลังครอปตาม Blueprint) วางกึ่งกลางบนภาพเดียวกันที่ขยายเต็มกรอบแล้วเบลอ
+    const W = src.width ?? 1920;
+    const H = src.height ?? 1080;
+    const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+    const cw = even(shot.crop.width * W);
+    const ch = even(shot.crop.height * H);
+    const cx = Math.round(shot.crop.x * W);
+    const cy = Math.round(shot.crop.y * H);
+    const a = `${label}a`;
+    const b = `${label}b`;
+    return [
+      `[${input}:v]crop=${cw}:${ch}:${cx}:${cy},split[${a}][${b}]`,
+      `[${b}]scale=${Math.round(pic.w / 4)}:${Math.round(pic.h / 4)}:force_original_aspect_ratio=increase,crop=${Math.round(pic.w / 4)}:${Math.round(pic.h / 4)},boxblur=8:2,scale=${pic.w}:${pic.h}:flags=bicubic,eq=brightness=-0.22:saturation=0.8,setsar=1[${b}2]`,
+      `[${a}]scale=${pic.w}:${pic.h}:force_original_aspect_ratio=decrease:flags=bicubic,setsar=1[${a}2]`,
+      `[${b}2][${a}2]overlay=(W-w)/2:(H-h)/2,${tail}[${label}]`,
+    ].join(';\n');
+  }
+
+  const c = cropExpr(shot, src, pic);
   const parts: string[] = [`[${input}:v]`];
   switch (shot.motion) {
     case 'pan_left_to_right':
@@ -115,13 +140,10 @@ function shotFilter(input: number, shot: FlatShot, src: MediaInfo, pic: Box, fps
     default:
       parts.push(`crop=${c.w}:${c.h}:${c.x}:${c.y},scale=${pic.w}:${pic.h}:flags=bicubic,`);
   }
+  // tail: ใช้ภาพแค่ source_start..source_end ตาม Blueprint (ไม่ล้นไปฉากถัดไป) ถ้าช่วงนั้นสั้นกว่าเวลาบนจอ ค้างเฟรมสุดท้าย
+  // (ไม่ยืดหรือเร่งภาพ) แล้วตัดเป็นจำนวนเฟรมเต็มนับสะสมจากต้นคลิป ไม่งั้นเศษเฟรมของแต่ละช็อตหายไปรวมกันหลายเฟรม
   parts.push(
-    `fps=${fps},setsar=1,format=yuv420p,`,
-    // ต้นฉบับสั้นกว่าที่ต้องใช้ → ค้างเฟรมสุดท้าย (ไม่ยืดหรือเร่งภาพ)
-    // ใช้ภาพแค่ source_start..source_end ตาม Blueprint (ไม่ล้นไปฉากถัดไป) ถ้าช่วงนั้นสั้นกว่าเวลาบนจอ ค้างเฟรมสุดท้าย
-    // แล้วตัดเป็นจำนวนเฟรมเต็ม (นับสะสมจากต้นคลิป) ไม่งั้นเศษเฟรมของแต่ละช็อตหายไปรวมกันหลายเฟรม
-    `trim=duration=${(shot.srcMs / 1000).toFixed(3)},setpts=PTS-STARTPTS,`,
-    `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},trim=end_frame=${shot.frames},setpts=PTS-STARTPTS`,
+    tail,
     `[${label}]`,
   );
   return parts.join('');
@@ -137,7 +159,7 @@ interface LoudnessMeasure {
 
 /** รอบแรกของ loudnorm: วัดความดังของเสียงพากย์ (คืน null ถ้าวัดไม่ได้ เช่น เสียงเงียบทั้งไฟล์) */
 async function measureLoudness(file: string, durMs: number): Promise<LoudnessMeasure | null> {
-  const res = await ffmpeg(['-i', file, '-t', sec(durMs), '-af', 'aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-']);
+  const res = await ffmpeg(['-i', file, '-t', sec(durMs), '-af', 'aresample=48000,loudnorm=I=-14:TP=-2:LRA=11:print_format=json', '-f', 'null', '-']);
   const json = /\{[^{}]*"input_i"[^{}]*\}/.exec(res.stderr)?.[0];
   if (!json) return null;
   const m = JSON.parse(json) as LoudnessMeasure;
@@ -177,6 +199,11 @@ export async function renderBlueprint(bp: Blueprint, opts: RenderOptions): Promi
     subtitle: (t) => measureText(fonts.subtitle.file, t, preset.subtitle.fontSize),
     cardBold: (t, s) => measureText(fonts.cardBold.file, t, s),
     cardRegular: (t, s) => measureText(fonts.cardRegular.file, t, s),
+    metrics: {
+      subtitle: fontMetrics(fonts.subtitle.file),
+      cardBold: fontMetrics(fonts.cardBold.file),
+      cardRegular: fontMetrics(fonts.cardRegular.file),
+    },
   });
   warnings.push(...ass.warnings);
   await writeFile(join(work, 'clip.ass'), ass.text, 'utf8');
@@ -268,11 +295,12 @@ export async function renderBlueprint(bp: Blueprint, opts: RenderOptions): Promi
   // ---- เสียง ----
   // เผื่อ headroom ให้ตัวเข้ารหัส AAC: ถ้าจำกัดที่ −1 dB พอดี true peak หลังเข้ารหัสจะเกิน −1 dBTP
   const loud = 'loudnorm=I=-14:TP=-2:LRA=11,alimiter=limit=0.75:level=false';
+  // หมายเหตุ: แบบ 2 รอบด้านล่างตั้ง TP −2 เผื่อการเข้ารหัส AAC (ตั้ง −1.5 แล้ววัดผลจริงได้ −1.0 dBTP พอดีเส้น)
   if (voiceFile) {
     // loudnorm 2 รอบ: วัดก่อน แล้วปรับแบบเชิงเส้น ได้ −14 LUFS ตรงกว่าแบบรอบเดียวโดยไม่บีบเสียงพากย์
     const m = await measureLoudness(voiceFile, voiceMs);
     const twoPass = m
-      ? `loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,alimiter=limit=0.84:level=false`
+      ? `loudnorm=I=-14:TP=-2:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,alimiter=limit=0.84:level=false`
       : loud;
     filters.push(`[${voiceIdx}:a]aresample=48000,atrim=0:${sec(voiceMs)},${twoPass},apad=whole_dur=${sec(totalMs)},atrim=0:${sec(totalMs)}[aout]`);
   } else if (bp.audio_mode === 'original_recut' && src.hasAudio) {

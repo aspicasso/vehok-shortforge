@@ -4,6 +4,7 @@
  */
 import type { Blueprint, SubtitleLine } from '@vehok/blueprint';
 import type { LayoutPreset } from './layout.ts';
+import type { FontMetrics } from './fonts.ts';
 import { refitLines, type Measure } from './lines.ts';
 
 export interface AssFonts {
@@ -17,7 +18,14 @@ export interface AssMeasures {
   subtitle: Measure;
   cardBold: (text: string, size: number) => number;
   cardRegular: (text: string, size: number) => number;
+  /** ค่าวัดฟอนต์ (จาก fontMetrics) ใช้แปลงขนาด px เป็น \fs ของ libass · ไม่ใส่ = ถือว่า \fs เท่ากับ em */
+  metrics?: { subtitle: FontMetrics; cardBold: FontMetrics; cardRegular: FontMetrics };
 }
+
+const NEUTRAL: FontMetrics = { assScale: 1, boxAscent: 0.8, boxDescent: 0.2, ascender: 0.8, descender: -0.2 };
+
+/** ขนาด em ที่ต้องการ (px) → ค่า \fs ของ libass */
+const fsFor = (m: FontMetrics, px: number) => Math.round(px * m.assScale * 10) / 10;
 
 export interface AssResult {
   text: string;
@@ -93,6 +101,16 @@ function dialogue(e: Ev): string {
 const shape = (x: number, y: number, path: string, color: string, opacity: number) =>
   `{\\an7\\pos(${x},${y})\\p1\\bord0\\shad0\\1c${tagColor(color)}\\1a${alphaTag(opacity)}}${path}{\\p0}`;
 
+/**
+ * \an4/\an5 จัดกึ่งกลางที่กล่องบรรทัดของ libass (winAscent..winDescent) ซึ่งไม่สมมาตรกับตัวอักษรจริง
+ * คืนระยะที่ต้องเลื่อน pos ลง เพื่อให้กึ่งกลาง ascender..descender อยู่ตรงจุดที่ต้องการ
+ */
+function centerShift(m: FontMetrics, px: number): number {
+  const boxCenter = (m.boxAscent - m.boxDescent) / 2; // เหนือ baseline
+  const glyphCenter = (m.ascender + m.descender) / 2;
+  return (boxCenter - glyphCenter) * px;
+}
+
 /** ข้อความกว้างเกินที่ว่าง → บีบแนวนอน (ใช้กับการ์ดเท่านั้น ซับห้ามบีบ) */
 function fitScale(width: number, room: number): string {
   if (width <= room || width <= 0) return '';
@@ -106,6 +124,9 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
   const voice = bp.audio.voice_duration_ms;
   const sub = preset.subtitle;
   const events: Ev[] = [];
+  const mS = measure.metrics?.subtitle ?? NEUTRAL;
+  const mB = measure.metrics?.cardBold ?? NEUTRAL;
+  const mR = measure.metrics?.cardRegular ?? NEUTRAL;
 
   // ---- การ์ดหัวข้อ (ซ้ายบน แสดงตลอดคลิปรวมช่วงค้างท้าย) ----
   if (st.topic_card.enabled && st.topic_card.text.trim() && preset.topicCard) {
@@ -122,7 +143,8 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
       start: 0,
       end: total,
       style: 'Card',
-      text: `{\\an4\\pos(${c.x + c.padLeft},${c.y + c.h / 2})\\fs${c.fontSize}${fitScale(tw, room)}}${escapeAss(text)}`,
+      // \an4 = กึ่งกลางกล่องบรรทัดของ libass; เลื่อนให้กึ่งกลางของตัวอักษรจริง (ascender..descender) อยู่กลางกล่องการ์ด
+      text: `{\\an4\\pos(${c.x + c.padLeft},${Math.round(c.y + c.h / 2 + centerShift(mB, c.fontSize))})\\fs${fsFor(mB, c.fontSize)}${fitScale(tw, room)}}${escapeAss(text)}`,
     });
   }
 
@@ -137,7 +159,7 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
       start: 0,
       end: total,
       style: 'Card',
-      text: `{\\an5\\pos(540,${Math.round(tb.h / 2 + 30)})\\fs${tb.fontSize}\\bord0\\shad0\\1c&H000000&${fitScale(tw, 960)}}${escapeAss(text)}`,
+      text: `{\\an5\\pos(540,${Math.round(tb.h / 2 + 30 + centerShift(mB, tb.fontSize))})\\fs${fsFor(mB, tb.fontSize)}\\bord0\\shad0\\1c&H000000&${fitScale(tw, 960)}}${escapeAss(text)}`,
     });
   }
 
@@ -155,8 +177,11 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
     for (const part of card.body.split(/\n/)) rows.push({ text: part, size: bodySize, bold: false, color: '#FFFFFF' });
     const widths = rows.map((r) => (r.bold ? measure.cardBold : measure.cardRegular)(r.text, r.size));
     const contentW = Math.min(room, Math.ceil(Math.max(...widths)));
-    const lineH = rows.map((r) => Math.round(r.size * 1.4));
-    const boxH = pad * 2 + lineH.reduce((a, b) => a + b, 0) - Math.round(rows[rows.length - 1].size * 0.2);
+    const met = rows.map((r) => (r.bold ? mB : mR));
+    // แต่ละแถวสูงเท่าที่ตัวอักษรไทยใช้จริง (ascender..descender) + ช่องไฟ 15% ระหว่างแถว
+    const gap = rows.map((r) => Math.round(r.size * 0.15));
+    const lineH = rows.map((r, i) => Math.round(r.size * (met[i].ascender - met[i].descender)));
+    const boxH = pad * 2 + lineH.reduce((a, b) => a + b, 0) + gap.slice(1).reduce((a, b) => a + b, 0);
     let y = Math.min(Math.max(lim.minY, card.anchor.y), lim.maxBottom - boxH);
     if (y < lim.minY) {
       warnings.push(`การ์ดข้อมูล ${card.id} สูงเกินพื้นที่ภาพกลาง`);
@@ -167,13 +192,17 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
     events.push({ layer: 5, start: card.start_ms, end: card.end_ms, style: 'Shape', text: shape(x, y, roundedRect(bar, boxH, 0), st.primary_color, 1) });
     let ty = y + pad;
     rows.forEach((r, i) => {
+      if (i > 0) ty += gap[i];
       const style = r.bold ? 'Card' : 'CardBody';
+      // \an7 วางขอบบนของกล่องบรรทัด libass (winAscent เหนือ baseline) → คำนวณจาก baseline ที่ต้องการ
+      const baseline = ty + r.size * met[i].ascender;
+      const top = Math.round(baseline - r.size * met[i].boxAscent);
       events.push({
         layer: 6,
         start: card.start_ms,
         end: card.end_ms,
         style,
-        text: `{\\an7\\pos(${x + bar + pad},${ty})\\fs${r.size}\\bord0\\shad0\\1c${tagColor(r.color)}${fitScale(widths[i], room)}}${escapeAss(r.text)}`,
+        text: `{\\an7\\pos(${x + bar + pad},${top})\\fs${fsFor(met[i], r.size)}\\bord0\\shad0\\1c${tagColor(r.color)}${fitScale(widths[i], room)}}${escapeAss(r.text)}`,
       });
       ty += lineH[i];
     });
@@ -233,7 +262,7 @@ export function buildAss(bp: Blueprint, preset: LayoutPreset, fonts: AssFonts, m
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Sub,${fonts.subtitle},${sub.fontSize},${assColor(st.cc.base_color)},${assColor(st.cc.highlight_color)},${outline},&H66000000&,-1,0,0,0,100,100,0,0,1,${sub.outline},${sub.shadow},2,0,0,0,1`,
+    `Style: Sub,${fonts.subtitle},${fsFor(mS, sub.fontSize)},${assColor(st.cc.base_color)},${assColor(st.cc.highlight_color)},${outline},&H66000000&,-1,0,0,0,100,100,0,0,1,${sub.outline},${sub.shadow},2,0,0,0,1`,
     `Style: Card,${fonts.cardBold},60,&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H00000000&,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
     `Style: CardBody,${fonts.cardRegular},40,&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H00000000&,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
     `Style: Shape,${fonts.cardBold},20,&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H00000000&,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
