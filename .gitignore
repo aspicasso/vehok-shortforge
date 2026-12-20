@@ -1,4 +1,6 @@
 node_modules
+demo-out
+_work
 dist
 *.tsbuildinfo
 .DS_Store
