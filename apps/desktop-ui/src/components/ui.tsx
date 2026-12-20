@@ -145,7 +145,7 @@ export function Modal({
 /** หัวของแต่ละหน้าจอ */
 export function PageHeader({ step, title, subtitle, right }: { step?: number; title: string; subtitle: string; right?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-6">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div>
         {step && <div className="mb-1 text-xs font-semibold tracking-wide text-brand">{t.common.step(step)}</div>}
         <h1 className="text-2xl font-bold text-white">{title}</h1>
@@ -171,7 +171,7 @@ export function StepFooter({
   note?: ReactNode;
 }) {
   return (
-    <footer className="flex h-16 shrink-0 items-center justify-between gap-4 border-t border-white/8 bg-ink-900 px-8">
+    <footer className="flex h-16 shrink-0 items-center justify-between gap-4 border-t border-white/8 bg-ink-900 px-5 xl:px-8">
       <div>
         {onBack && (
           <Button variant="ghost" onClick={onBack}>
@@ -197,7 +197,7 @@ export function StepFooter({
 export function Page({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-auto px-8 py-7">{children}</div>
+      <div className="min-h-0 flex-1 overflow-auto px-5 py-7 xl:px-8">{children}</div>
       {footer}
     </div>
   );

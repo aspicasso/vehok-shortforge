@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "shortforge-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@vehok/desktop-ui", "--", "--port", "5173", "--strictPort"],
+      "port": 5173
+    }
+  ]
+}

@@ -45,7 +45,7 @@ export function ScriptScreen() {
     >
       <PageHeader step={3} title={t.script.title} subtitle={t.script.subtitle} />
 
-      <div className="grid grid-cols-[minmax(0,1fr)_320px] gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-7">
           <div>
             <SectionLabel>{t.script.template}</SectionLabel>

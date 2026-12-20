@@ -46,7 +46,7 @@ export function SettingsScreen() {
 
         <Panel className="p-6">
           <h2 className="text-sm font-semibold text-white">{t.settings.plan}</h2>
-          <div className="mt-3 grid grid-cols-3 gap-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
             {PLANS.map((plan) => {
               const current = account.plan === plan;
               return (

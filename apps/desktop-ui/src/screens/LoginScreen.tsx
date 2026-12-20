@@ -17,7 +17,7 @@ export function LoginScreen() {
 
   return (
     <div className="flex h-full items-center justify-center overflow-auto p-8">
-      <div className="grid w-full max-w-4xl grid-cols-2 overflow-hidden rounded-2xl border border-white/8 bg-ink-850 shadow-2xl">
+      <div className="grid w-full max-w-4xl grid-cols-1 overflow-hidden md:grid-cols-2 rounded-2xl border border-white/8 bg-ink-850 shadow-2xl">
         <div className="flex flex-col justify-between bg-gradient-to-br from-ink-800 to-ink-950 p-10">
           <div>
             <div className="flex items-center gap-3">

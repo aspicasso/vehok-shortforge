@@ -55,7 +55,7 @@ export function IndexingScreen() {
         }
       />
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {STAGES.map((stage, i) => {
           const value = progress[i];
           const done = value >= 100;

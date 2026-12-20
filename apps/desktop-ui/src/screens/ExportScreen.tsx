@@ -45,7 +45,7 @@ export function ExportScreen() {
     >
       <PageHeader step={6} title={t.export.title} subtitle={t.export.subtitle} />
 
-      <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div>
           <div className="mb-3 flex items-center justify-between gap-4">
             <h2 className="text-[13px] font-semibold text-slate-200">
@@ -74,11 +74,12 @@ export function ExportScreen() {
               return (
                 <li key={story.id}>
                   <Panel className="p-4">
-                    <div className="flex items-center gap-4">
+                    {/* ปุ่มขึ้นบรรทัดใหม่เมื่อการ์ดแคบ เพื่อไม่ให้ชื่อคลิปถูกตัดเหลือไม่กี่ตัวอักษร */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-ink-700 text-sm font-bold text-white">
                         #{story.index}
                       </div>
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-[14rem] flex-1">
                         <div className="truncate text-sm font-semibold text-white">{story.title}</div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                           <span className="tabular-nums">{t.common.seconds(Number(seconds1(blueprint.duration_ms)))}</span>
