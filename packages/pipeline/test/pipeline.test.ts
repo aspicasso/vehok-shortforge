@@ -21,6 +21,15 @@ describe('thai', () => {
     for (const w of words) expect(isBrokenCluster(w)).toBe(false);
   });
 
+  it('ไม่แยกคำที่พจนานุกรมตัดผิด หรือคำประสมที่แยกแล้วความหมายเพี้ยน', () => {
+    const text = 'แล้วทิ้งลงคอนกรีต เหมือนรองเท้าแตะ รวมถึงใบถูก';
+    const words = segmentThaiWords(text);
+    expect(words.join('')).toBe(text);
+    for (const w of ['คอนกรีต', 'รองเท้าแตะ', 'รวมถึง', 'ใบถูก']) {
+      expect(words.some((t) => t.includes(w))).toBe(true);
+    }
+  });
+
   it('ตัวเลขพร้อมหน่วยนับเป็นคำเดียว', () => {
     const words = segmentThaiWords('ราคา $5,899 ลด 80% วันนี้').map((w) => w.trim());
     expect(words).toContain('$5,899');
