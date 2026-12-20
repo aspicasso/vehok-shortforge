@@ -88,7 +88,7 @@ export function StyleScreen() {
     <Page footer={<StepFooter onBack={() => a.go('review')} onNext={() => a.go('export')} nextLabel={t.style.toExport} />}>
       <PageHeader step={5} title={t.style.title} subtitle={t.style.subtitle} />
 
-      <div className="grid grid-cols-[360px_minmax(0,1fr)] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] xl:gap-6">
         <div className="space-y-5">
           <Panel className="p-4">
             <SectionLabel>{t.style.layout}</SectionLabel>

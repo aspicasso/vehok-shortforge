@@ -60,15 +60,16 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="flex h-full min-w-[1180px]">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-white/8 bg-ink-900">
-        <div className="flex h-14 items-center gap-2.5 border-b border-white/8 px-5">
+    // หน้าต่างแคบกว่า 1280px (xl): แถบซ้ายเหลือแค่ไอคอน เพื่อให้เนื้อหาไม่ล้นจอ
+    <div className="flex h-full min-w-0">
+      <aside className="flex w-[72px] shrink-0 flex-col border-r border-white/8 bg-ink-900 xl:w-64">
+        <div className="flex h-14 items-center justify-center gap-2.5 border-b border-white/8 px-3 xl:justify-start xl:px-5">
           <Logo size={28} />
-          <span className="text-[15px] font-bold tracking-tight text-white">{t.app.name}</span>
+          <span className="hidden text-[15px] font-bold tracking-tight text-white xl:inline">{t.app.name}</span>
         </div>
 
         <nav className="flex-1 overflow-auto px-3 py-4" aria-label={t.nav.workflow}>
-          <div className="px-2 pb-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{t.nav.workflow}</div>
+          <div className="hidden px-2 pb-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase xl:block">{t.nav.workflow}</div>
           <ol className="space-y-1">
             {STEP_SCREENS.map((screen, i) => {
               const Icon = STEP_ICONS[screen];
@@ -80,11 +81,12 @@ export function Shell({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     disabled={!enabled}
-                    title={enabled ? undefined : t.nav.locked}
+                    title={enabled ? `${i + 1}. ${t.steps[screen].title}` : t.nav.locked}
+                    aria-label={`${i + 1}. ${t.steps[screen].title}`}
                     aria-current={active ? 'step' : undefined}
                     onClick={() => a.go(screen)}
                     className={cx(
-                      'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
+                      'flex w-full items-center justify-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors xl:justify-start',
                       active ? 'bg-white/8' : enabled ? 'hover:bg-white/5' : 'opacity-40',
                     )}
                   >
@@ -100,7 +102,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     >
                       {done && !active ? <Check size={15} /> : enabled ? <Icon size={15} /> : <Lock size={13} />}
                     </span>
-                    <span className="min-w-0">
+                    <span className="hidden min-w-0 xl:block">
                       <span className={cx('block text-[13px] font-semibold', active ? 'text-white' : 'text-slate-200')}>
                         {i + 1}. {t.steps[screen].title}
                       </span>
@@ -117,20 +119,22 @@ export function Shell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => a.go('settings')}
+            title={t.nav.settings}
+            aria-label={t.nav.settings}
             className={cx(
-              'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium',
+              'flex w-full items-center justify-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium xl:justify-start',
               s.screen === 'settings' ? 'bg-white/8 text-white' : 'text-slate-300 hover:bg-white/5',
             )}
           >
             <Settings size={16} />
-            {t.nav.settings}
+            <span className="hidden xl:inline">{t.nav.settings}</span>
           </button>
-          <div className="px-2.5 pt-1 text-[11px] text-slate-600">{t.app.mockBadge}</div>
+          <div className="hidden px-2.5 pt-1 text-[11px] text-slate-600 xl:block">{t.app.mockBadge}</div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/8 bg-ink-900 px-8">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/8 bg-ink-900 px-5 xl:px-8">
           <div className="min-w-0 truncate text-sm text-slate-400">
             {s.source ? <span className="text-slate-200">{SAMPLE_PROJECT.title}</span> : t.nav.noProject}
           </div>
@@ -150,7 +154,7 @@ export function Shell({ children }: { children: ReactNode }) {
               {account.plan !== 'free' && <Crown size={12} />}
               {t.plans[account.plan].name}
             </Badge>
-            <span className="max-w-44 truncate text-xs text-slate-400">{account.email}</span>
+            <span className="hidden max-w-44 truncate text-xs text-slate-400 lg:inline">{account.email}</span>
             <Button variant="ghost" size="sm" onClick={a.logout} aria-label={t.nav.logout} title={t.nav.logout}>
               <LogOut size={15} />
             </Button>

@@ -71,7 +71,7 @@ export function ReviewScreen() {
         }
       />
 
-      <div className="grid grid-cols-[380px_minmax(0,1fr)] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] xl:gap-6">
         <div>
           <div className="mb-2 text-[13px] font-semibold text-slate-200">
             {t.review.stories} · {s.stories.length}
@@ -116,7 +116,7 @@ export function ReviewScreen() {
           {story.unlocked ? (
             <ol className="mt-5 space-y-4">
               {story.paragraphs.map((p, i) => (
-                <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_230px] gap-4 rounded-xl border border-white/8 bg-ink-900 p-4">
+                <li key={p.id} className="grid grid-cols-1 gap-4 rounded-xl lg:grid-cols-[minmax(0,1fr)_200px] xl:grid-cols-[minmax(0,1fr)_230px] border border-white/8 bg-ink-900 p-4">
                   <div className="min-w-0">
                     <label htmlFor={`${story.id}-${p.id}`} className="text-xs font-semibold text-slate-400">
                       {t.review.paragraph(i + 1)}
