@@ -1,14 +1,13 @@
 /**
- * ขั้นที่ 1: อ่านโฟลเดอร์ตอน (เช่น "PS035 ไอโฟน18") แล้วหาไฟล์ที่ห้องอื่นใช้
+ * ขั้นที่ 1: อ่านโฟลเดอร์ตอน แล้วนับสิ่งที่ใช้ได้: วิดีโอ ข้อความ (.txt .md) และซับ (.srt)
  *
- * โครงโฟลเดอร์ตาม Plainsight:
- *   PS### ชื่อ\PS### ชื่อ.mp4            ← คลิปไฟนอล
- *   PS### ชื่อ\Long\Writer-…md Editor-…md Voiceover-…md *.srt
- *   PS### ชื่อ\Short\script\PS###-S#_ประเภท.txt (.wav)   ← บท Short ของห้อง 3 (อ่านอย่างเดียว)
- *   PS### ชื่อ\ShortForge\…                 ← ของที่โปรแกรมนี้สร้าง (ไม่เขียนทับไฟล์ของห้องอื่น)
+ * ไม่บังคับชื่อไฟล์หรือโครงโฟลเดอร์: เจอไฟล์ข้อความอะไรก็ใช้เป็นข้อมูลแต่งบท (transcript, voiceover, editor, writer)
+ * วิดีโอที่ใหญ่ที่สุดคือคลิปไฟนอล
+ *   <ตอน>\Short\script\*-S#_ประเภท.txt   ← บท Short ของห้องเขียนบทเดิม (อ่านอย่างเดียว)
+ *   <ตอน>\ShortForge\…                      ← ของที่โปรแกรมนี้สร้าง (ไม่เขียนทับไฟล์อื่น)
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseHandoff, type Handoff } from './handoff.ts';
 
@@ -30,15 +29,70 @@ export interface ShortScript {
   voiceChars: number;
 }
 
+export interface SourceText {
+  file: string;
+  /** เดาจากชื่อไฟล์ ใช้ติดป้ายให้ AI เท่านั้น */
+  role: 'writer' | 'editor' | 'voiceover' | 'transcript' | 'text';
+  chars: number;
+}
+
+/** เรื่องแบบย่อจากขั้นหาเรื่อง (ยังไม่หักเครดิต) */
+export interface Idea {
+  id: string;
+  title: string;
+  type: string;
+  summary: string;
+  /** ชื่อไฟล์บทเต็มเมื่อแต่งแล้ว เช่น PS036-S1_สาระ */
+  script: string | null;
+}
+
+interface EpisodeMeta {
+  topic?: string;
+  topicSource?: 'user' | 'ai';
+  ideas?: Idea[];
+}
+
+const metaFile = (dir: string) => join(dir, 'ShortForge', 'episode.json');
+
+export async function readMeta(dir: string): Promise<EpisodeMeta> {
+  try {
+    return JSON.parse(await readFile(metaFile(dir), 'utf8')) as EpisodeMeta;
+  } catch {
+    return {};
+  }
+}
+
+export async function writeMeta(dir: string, patch: EpisodeMeta): Promise<void> {
+  const next = { ...(await readMeta(dir)), ...patch };
+  await mkdir(join(dir, 'ShortForge'), { recursive: true });
+  await writeFile(metaFile(dir), JSON.stringify(next, null, 2), 'utf8');
+}
+
+const MAX_TEXT_BYTES = 600_000;
+const SKIP_DIRS = /^(ShortForge|Short|node_modules|\..*)$/i;
+/** ไฟล์กฎห้องเขียนบทไม่ใช่ข้อมูลของตอน */
+const NOT_SOURCE = /Script Writer|README/i;
+
+function roleOf(name: string): SourceText['role'] {
+  if (/writer/i.test(name)) return 'writer';
+  if (/editor|cue/i.test(name)) return 'editor';
+  if (/voice ?over|พากย์/i.test(name)) return 'voiceover';
+  if (/transcript|ถอดเสียง|ซับ/i.test(name)) return 'transcript';
+  return 'text';
+}
+
 export interface Episode {
   dir: string;
   /** PS035 */
   code: string;
   title: string;
   finalVideo: string | null;
-  long: { writer: string | null; editor: string | null; voiceover: string | null; srt: string | null };
-  /** ข้อความการ์ดหัวข้อ: คำแรกใน ## Tags ของไฟล์ Writer */
+  /** ไฟล์ที่พบในโฟลเดอร์ตอน (ราก + โฟลเดอร์ย่อยชั้นเดียว) ใช้ทุกไฟล์ที่เจอเป็นข้อมูลแต่งบท */
+  sources: { videos: string[]; texts: SourceText[]; subs: string[] };
+  /** ข้อความการ์ดหัวข้อ: ที่ผู้ใช้กรอก → ที่ AI เสนอตอนหาเรื่อง → คำแรกใน ## Tags ของไฟล์ Writer */
   topic: string | null;
+  topicSource: 'user' | 'ai' | 'tags' | null;
+  ideas: Idea[];
   scripts: ShortScript[];
   /** โฟลเดอร์ที่โปรแกรมนี้เขียน */
   out: { root: string; script: string; voice: string; video: string };
@@ -48,10 +102,6 @@ export interface Episode {
 }
 
 const ls = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
-const pick = (dir: string, re: RegExp) => {
-  const f = ls(dir).find((n) => re.test(n));
-  return f ? join(dir, f) : null;
-};
 
 /** "## Tags" → บรรทัดแรกที่มีข้อความ → คำก่อนจุลภาคแรก */
 export function topicFromWriter(md: string): string | null {
@@ -63,27 +113,29 @@ export function topicFromWriter(md: string): string | null {
 
 export async function scanEpisode(dir: string): Promise<Episode> {
   const name = basename(dir);
-  const code = /PS\d{3,4}/i.exec(name)?.[0].toUpperCase() ?? name.split(/\s/)[0];
+  const code = (/PS-?\d{3,6}/i.exec(name)?.[0] ?? name.split(/\s/)[0]).replace(/[^\w-]/g, '').toUpperCase() || 'EP';
   const missing: string[] = [];
 
-  const videos = ls(dir)
-    .filter((n) => /\.(mp4|mov|mkv)$/i.test(n))
-    .map((n) => join(dir, n))
-    .sort((a, b) => statSync(b).size - statSync(a).size);
+  const folders = [dir, ...ls(dir).filter((n) => !SKIP_DIRS.test(n) && statSync(join(dir, n)).isDirectory()).map((n) => join(dir, n))];
+  const files = folders.flatMap((f) => ls(f).map((n) => join(f, n)).filter((p) => statSync(p).isFile()));
+  const bySize = (a: string, b: string) => statSync(b).size - statSync(a).size;
+  const videos = files.filter((p) => /\.(mp4|mov|mkv|webm)$/i.test(p)).sort(bySize);
+  const subs = files.filter((p) => /\.(srt|vtt)$/i.test(p));
+  const texts: SourceText[] = files
+    .filter((p) => /\.(md|txt)$/i.test(p) && !NOT_SOURCE.test(basename(p)) && statSync(p).size > 0 && statSync(p).size <= MAX_TEXT_BYTES)
+    .map((p) => ({ file: p, role: roleOf(basename(p)), chars: statSync(p).size }));
   const finalVideo = videos[0] ?? null;
-  if (!finalVideo) missing.push('คลิปไฟนอล (.mp4 ที่รากของโฟลเดอร์ตอน)');
+  if (!finalVideo) missing.push('วิดีโอ (.mp4) ในโฟลเดอร์ตอน');
+  if (texts.length === 0 && subs.length === 0) missing.push('ข้อความของตอน (.txt .md หรือ .srt) อย่างน้อยหนึ่งไฟล์');
 
-  const longDir = join(dir, 'Long');
-  const long = {
-    writer: pick(longDir, /^Writer-.*\.md$/i),
-    editor: pick(longDir, /^Editor-.*\.md$/i),
-    voiceover: pick(longDir, /^Voiceover-.*\.md$/i),
-    srt: pick(longDir, /\.srt$/i),
-  };
-  if (!long.writer && !long.editor && !long.voiceover) missing.push('บทของตอน (Long\\Writer / Editor / Voiceover .md)');
-
-  let topic: string | null = null;
-  if (long.writer) topic = topicFromWriter(await readFile(long.writer, 'utf8'));
+  const meta = await readMeta(dir);
+  let topic: string | null = meta.topic?.trim() || null;
+  let topicSource: Episode['topicSource'] = topic ? (meta.topicSource ?? 'user') : null;
+  if (!topic) {
+    const writer = texts.find((t) => t.role === 'writer');
+    if (writer) topic = topicFromWriter(await readFile(writer.file, 'utf8'));
+    if (topic) topicSource = 'tags';
+  }
 
   const root = join(dir, 'ShortForge');
   const out = {
@@ -98,7 +150,7 @@ export async function scanEpisode(dir: string): Promise<Episode> {
   let maxS = 0;
   for (const [folder, origin] of [[out.script, 'shortforge'], [room3, 'room3']] as const) {
     for (const f of ls(folder).filter((n) => /\.txt$/i.test(n))) {
-      const m = /^(PS\d+-S(\d+))_?(.*)\.txt$/i.exec(f);
+      const m = /^(.+-S(\d+))(?:_(.*))?\.txt$/i.exec(f);
       if (!m) continue;
       maxS = Math.max(maxS, Number(m[2]));
       const file = join(folder, f);
@@ -124,5 +176,5 @@ export async function scanEpisode(dir: string): Promise<Episode> {
   }
   scripts.sort((a, b) => Number(a.id.split('-S')[1]) - Number(b.id.split('-S')[1]));
 
-  return { dir, code, title: name, finalVideo, long, topic, scripts, out, nextS: maxS + 1, missing };
+  return { dir, code, title: name, finalVideo, sources: { videos, texts, subs }, topic, topicSource, ideas: meta.ideas ?? [], scripts, out, nextS: maxS + 1, missing };
 }

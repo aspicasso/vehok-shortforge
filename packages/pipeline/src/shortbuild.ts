@@ -25,6 +25,18 @@ export interface ShortBuildInput {
   projectId: string;
   fps?: number;
   holdMs?: number;
+  /** ส่วนที่แสดงบนคลิป (ไม่ใส่ = แสดงทั้งหมด) */
+  show?: Partial<ShowOptions>;
+}
+
+export interface ShowOptions {
+  /** ซับคาราโอเกะแถบล่าง */
+  subtitles: boolean;
+  /** การ์ดหัวข้อมุมบน */
+  topicCard: boolean;
+  /** การ์ดบนภาพ: คำบนจอ เครดิตภาพ คำถามปิด */
+  cards: boolean;
+  logo: boolean;
 }
 
 export interface ShortBuildResult {
@@ -124,14 +136,15 @@ export async function buildShortBlueprint(input: ShortBuildInput): Promise<Short
     return { order: i + 1, paragraph_id: `p${i + 1}`, start_ms: p.start_ms, end_ms: p.end_ms, text: h.subtitles[i], shots: refs, subtitle_lines: p.lines };
   });
 
+  const show: ShowOptions = { subtitles: true, topicCard: true, cards: true, logo: true, ...input.show };
   const cards: InfoCard[] = [];
   const lastSeg = timeline[timeline.length - 1];
-  if (h.onScreenText) cards.push({ id: 'on_screen', start_ms: 0, end_ms: timeline[0].end_ms, body: h.onScreenText, anchor: { x: 60, y: 340 } });
+  if (show.cards && h.onScreenText) cards.push({ id: 'on_screen', start_ms: 0, end_ms: timeline[0].end_ms, body: h.onScreenText, anchor: { x: 60, y: 340 } });
   for (const v of h.visuals) {
     const seg = timeline[v.paragraph - 1];
-    if (v.credit && seg) cards.push({ id: `credit_p${v.paragraph}`, start_ms: seg.start_ms, end_ms: seg.end_ms, body: `ภาพ: ${v.credit}`, anchor: { x: 60, y: 1250 } });
+    if (show.cards && v.credit && seg) cards.push({ id: `credit_p${v.paragraph}`, start_ms: seg.start_ms, end_ms: seg.end_ms, body: `ภาพ: ${v.credit}`, anchor: { x: 60, y: 1250 } });
   }
-  if (h.closingQuestion) cards.push({ id: 'closing_q', start_ms: lastSeg.start_ms, end_ms: input.voiceMs, body: h.closingQuestion, anchor: { x: 60, y: 340 } });
+  if (show.cards && h.closingQuestion) cards.push({ id: 'closing_q', start_ms: lastSeg.start_ms, end_ms: input.voiceMs, body: h.closingQuestion, anchor: { x: 60, y: 340 } });
 
   const topic = input.topic?.trim() || h.coverCard?.split('|').pop()?.trim() || h.id;
   const bp = {
@@ -153,9 +166,9 @@ export async function buildShortBlueprint(input: ShortBuildInput): Promise<Short
       primary_color: '#FFD400',
       font_family: input.subtitleFont.family,
       background_image: 'background',
-      logo: { src: 'logo', box: { x: 846, y: 55, width: 200, height: 200 } },
-      topic_card: { enabled: true, text: topic },
-      cc: { enabled: true, style: 'word_highlight', base_color: '#FFFFFF', highlight_color: '#FFD400', outline_color: '#000000', max_lines: 1, baseline_y: 1500 },
+      logo: show.logo ? { src: 'logo', box: { x: 846, y: 55, width: 200, height: 200 } } : null,
+      topic_card: { enabled: show.topicCard, text: topic },
+      cc: { enabled: show.subtitles, style: 'word_highlight', base_color: '#FFFFFF', highlight_color: '#FFD400', outline_color: '#000000', max_lines: 1, baseline_y: 1500 },
       watermark: { enabled: false, text: 'vehok.com' },
     },
     timeline,
