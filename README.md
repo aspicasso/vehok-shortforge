@@ -10,7 +10,7 @@
 > - แพ็กเกจ Basic / Pro กำหนดใน `packages/pipeline/src/plan.ts` (ราคา เครดิต จำนวนช่อง สูตรแต่ง สิ่งที่ล็อก)
 >   รุ่นนี้ยังไม่มี backend: สลับแพ็กเกจเองได้ในหน้าตั้งค่า และเครดิตนับในเครื่อง
 > - ใช้ API key ของผู้ใช้เอง (Claude, Google Cloud TTS, ElevenLabs) เข้ารหัสเก็บในเครื่อง
->   key ของ Google ต้องเป็นแบบมาตรฐานที่ขึ้นต้น `AIza` (แบบ `AQ.` ใช้กับ Text-to-Speech ไม่ได้)
+>   key ของ Google ใช้ได้สองแบบ: `AQ.` จาก Google AI Studio (เจนเสียงด้วย Gemini TTS) หรือ `AIza` จาก Cloud Console (Cloud Text-to-Speech)
 > - ม็อกอัป UI เดิม (`index.html`) ยังอยู่ ใช้ข้อมูลตัวอย่าง
 
 ## ShortForge Desktop (Windows)

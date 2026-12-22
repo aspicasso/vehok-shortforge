@@ -399,7 +399,7 @@ async function netSpeed() {
 }
 
 function ttsSecret(provider: TtsProvider) {
-  return secret(provider === 'google' ? 'google' : 'elevenlabs', provider === 'google' ? 'Google Cloud API key' : 'ElevenLabs API key');
+  return secret(provider === 'google' ? 'google' : 'elevenlabs', provider === 'google' ? 'Google API key' : 'ElevenLabs API key');
 }
 
 function handlers() {

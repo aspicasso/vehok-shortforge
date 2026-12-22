@@ -445,17 +445,14 @@ function KeysTab({ cfg, reload, guard }: TabProps) {
     <div>
       <SectionLabel hint={cfg.encryption ? 'เข้ารหัสเก็บในเครื่องนี้ ไม่แสดงกลับ' : 'เครื่องนี้เข้ารหัสไม่ได้'}>API key ของคุณเอง</SectionLabel>
       <KeyRow name="claude" label="Claude (หาเรื่อง · แต่งบท)" set={cfg.keys.claude} hint="สร้าง key ที่ platform.claude.com" reload={reload} guard={guard} />
-      <KeyRow name="google" label="Google Cloud (เสียงพากย์)" set={cfg.keys.google} hint="ต้องเป็น key ที่ขึ้นต้น AIza" reload={reload} guard={guard} />
+      <KeyRow name="google" label="Google (เสียงพากย์)" set={cfg.keys.google} hint="key จาก AI Studio (AQ.) หรือ Cloud (AIza)" reload={reload} guard={guard} />
       <KeyRow name="elevenlabs" label="ElevenLabs (เสียงพากย์)" set={cfg.keys.elevenlabs} hint={cfg.plan.elevenlabs ? 'ไม่บังคับ' : 'ใช้ได้ในแพ็กเกจ Pro'} reload={reload} guard={guard} />
       <div className="mt-4 rounded-lg border border-white/8 bg-ink-900 px-4 py-3 text-xs leading-relaxed text-slate-400">
-        <div className="mb-1 font-semibold text-slate-200">วิธีสร้าง key ของ Google Cloud Text-to-Speech</div>
-        1. เปิด console.cloud.google.com เลือกโปรเจกต์ แล้วเปิดใช้ "Cloud Text-to-Speech API"
+        <div className="mb-1 font-semibold text-slate-200">key ของ Google ใช้ได้สองแบบ โปรแกรมเลือกเส้นทางให้เอง</div>
+        • ขึ้นต้น <span className="font-mono text-slate-200">AQ.</span> จาก Google AI Studio (aistudio.google.com → Get API key): เจนเสียงด้วย Gemini TTS มี 30 เสียง
+        <br />• ขึ้นต้น <span className="font-mono text-slate-200">AIza</span> จาก Google Cloud Console ที่เปิด Cloud Text-to-Speech API แล้ว: ใช้เสียง th-TH ของ Cloud
         <br />
-        2. ไปที่ APIs &amp; Services → Credentials → Create credentials → API key
-        <br />
-        3. อย่าติ๊ก "Authenticate API calls through a service account" (key แบบนั้นขึ้นต้น AQ. และใช้กับเสียงพากย์ไม่ได้)
-        <br />
-        4. ค่าเสียงคิดกับบัญชี Google ของคุณโดยตรง โปรแกรมไม่ได้เก็บค่าเสียง
+        ค่าเสียงคิดกับบัญชี Google ของคุณโดยตรง โปรแกรมไม่ได้เก็บค่าเสียง
       </div>
     </div>
   );
@@ -468,7 +465,6 @@ function KeyRow({ name, label, set, hint, reload, guard }: { name: 'claude' | 'g
     setValue('');
     await reload();
   };
-  const wrongGoogle = name === 'google' && /^AQ\./.test(value.trim());
   return (
     <div className="mb-3">
       <div className="flex items-center gap-3">
@@ -485,7 +481,7 @@ function KeyRow({ name, label, set, hint, reload, guard }: { name: 'claude' | 'g
           spellCheck={false}
           className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900 px-3 font-mono text-xs text-white placeholder:font-sans placeholder:text-slate-500"
         />
-        <Button size="sm" variant="primary" disabled={!value.trim() || wrongGoogle} onClick={() => save(value)}>
+        <Button size="sm" variant="primary" disabled={!value.trim()} onClick={() => save(value)}>
           บันทึก
         </Button>
         {set && (
@@ -495,7 +491,6 @@ function KeyRow({ name, label, set, hint, reload, guard }: { name: 'claude' | 'g
         )}
         {set ? <Badge tone="green">ตั้งแล้ว</Badge> : <Badge>ยังไม่ตั้ง</Badge>}
       </div>
-      {wrongGoogle && <p className="mt-1 pl-[13.75rem] text-xs text-red-300">key ที่ขึ้นต้น AQ. ใช้กับ Text-to-Speech ไม่ได้ ต้องเป็น API key แบบมาตรฐานที่ขึ้นต้น AIza</p>}
     </div>
   );
 }
