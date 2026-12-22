@@ -543,7 +543,7 @@ function StepVoice({ ep, cfg, selected, job, busy, guard, onEpisode, reloadCfg, 
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  ['google', 'Google Cloud TTS', 'ราคาถูก มีทั้งเสียงชายและหญิง', false],
+                  ['google', 'Google', 'Gemini TTS หรือ Cloud TTS ตามชนิด key', false],
                   ['elevenlabs', 'ElevenLabs', 'เสียงเป็นธรรมชาติ ใช้ key ของคุณ', elevenLocked],
                 ] as const
               ).map(([k, l, d, locked]) => (
@@ -575,7 +575,7 @@ function StepVoice({ ep, cfg, selected, job, busy, guard, onEpisode, reloadCfg, 
           <div>
             <SectionLabel hint={loading ? 'กำลังโหลด…' : `${shown.length} เสียง`}>เสียงพากย์</SectionLabel>
             {!hasKey ? (
-              <p className="text-sm text-red-300">ยังไม่ได้ใส่ API key ของ {provider === 'google' ? 'Google Cloud' : 'ElevenLabs'} ในหน้าตั้งค่า</p>
+              <p className="text-sm text-red-300">ยังไม่ได้ใส่ API key ของ {provider === 'google' ? 'Google' : 'ElevenLabs'} ในหน้าตั้งค่า</p>
             ) : (
               <>
                 <div className="mb-2 flex gap-1 rounded-lg border border-white/10 bg-ink-900 p-1">

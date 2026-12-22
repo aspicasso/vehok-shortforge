@@ -1,7 +1,9 @@
 /**
  * ขั้นที่ 4: เจนเสียงพากย์จาก [บทพากย์] ของบล็อกส่งต่อ
  *
- * - แบบพื้นฐาน: Google Cloud Text-to-Speech (API key ของผู้ใช้)
+ * - แบบพื้นฐาน: Google (API key ของผู้ใช้) เลือกเส้นทางจากชนิดของ key
+ *     key ขึ้นต้น AIza → Google Cloud Text-to-Speech
+ *     key ขึ้นต้น AQ.  → Gemini TTS (key จาก Google AI Studio ซึ่ง Cloud Text-to-Speech ไม่รับ)
  * - แบบโปร: ElevenLabs (API key + voice id ของผู้ใช้)
  *
  * เจนทีละย่อหน้า แล้วต่อกันโดยเว้นเงียบระหว่างย่อหน้า (ช่วงหายใจ) ตัวจับจุดหายใจจึงแบ่งย่อหน้าได้ตรงทุกรอยต่อ
@@ -44,21 +46,90 @@ const TAIL_MS = 250;
 
 const GOOGLE = 'https://texttospeech.googleapis.com/v1';
 const ELEVEN = 'https://api.elevenlabs.io/v1';
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+/** รุ่นที่รองรับภาษาไทย (รุ่น lite ยังไม่รองรับ) */
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
+
+/** key จาก Google AI Studio ขึ้นต้น AQ. ใช้ได้กับ Gemini API เท่านั้น */
+export const isGeminiKey = (key: string) => /^AQ\./.test(key.trim());
+
+const GEMINI_VOICES: [name: string, gender: 'male' | 'female', style: string][] = [
+  ['Kore', 'female', 'หนักแน่น'], ['Aoede', 'female', 'สบายๆ'], ['Leda', 'female', 'วัยรุ่น'], ['Zephyr', 'female', 'สดใส'],
+  ['Autonoe', 'female', 'สดใส'], ['Callirrhoe', 'female', 'ผ่อนคลาย'], ['Despina', 'female', 'นุ่มนวล'], ['Erinome', 'female', 'ชัดเจน'],
+  ['Laomedeia', 'female', 'ร่าเริง'], ['Achernar', 'female', 'นุ่ม'], ['Gacrux', 'female', 'ผู้ใหญ่'], ['Pulcherrima', 'female', 'ตรงไปตรงมา'],
+  ['Vindemiatrix', 'female', 'อ่อนโยน'], ['Sulafat', 'female', 'อบอุ่น'],
+  ['Charon', 'male', 'ให้ข้อมูล'], ['Puck', 'male', 'ร่าเริง'], ['Fenrir', 'male', 'ตื่นเต้น'], ['Orus', 'male', 'หนักแน่น'],
+  ['Enceladus', 'male', 'เสียงลม'], ['Iapetus', 'male', 'ชัดเจน'], ['Umbriel', 'male', 'ผ่อนคลาย'], ['Algieba', 'male', 'นุ่มนวล'],
+  ['Algenib', 'male', 'แหบห้าว'], ['Rasalgethi', 'male', 'ให้ข้อมูล'], ['Alnilam', 'male', 'หนักแน่น'], ['Schedar', 'male', 'เรียบ'],
+  ['Achird', 'male', 'เป็นมิตร'], ['Zubenelgenubi', 'male', 'กันเอง'], ['Sadachbia', 'male', 'มีชีวิตชีวา'], ['Sadaltager', 'male', 'รอบรู้'],
+];
+
+/** ชื่อเสียงของ Gemini จากค่าที่ผู้ใช้เลือกไว้ (รับชื่อแบบ Cloud เช่น th-TH-Chirp3-HD-Kore ด้วย) */
+function geminiVoice(voice: string): string {
+  const name = voice.trim().replace(/^[a-z]{2,3}-[A-Z]{2}-Chirp3-HD-/, '');
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name) || /^[a-z]{2,3}-[A-Z]{2}-/.test(name)) {
+    throw new Error(`เสียง "${voice}" ใช้กับ key จาก Google AI Studio ไม่ได้ เลือกเสียงใหม่จากรายการ (เช่น Kore หรือ Charon)`);
+  }
+  return name;
+}
+
+/** หาเสียง base64 ในคำตอบของ Interactions API (steps[].content[] ที่ type เป็น audio) */
+function findAudio(node: unknown): { data: string; mime: string } | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const hit = findAudio(n);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const o = node as Record<string, unknown>;
+  if (o.type === 'audio' && typeof o.data === 'string' && o.data.length > 100) {
+    return { data: o.data, mime: typeof o.mime_type === 'string' ? o.mime_type : 'audio/wav' };
+  }
+  for (const v of Object.values(o)) {
+    const hit = findAudio(v);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+async function synthesizeGemini(cfg: TtsConfig, text: string): Promise<{ bytes: Buffer; ext: string }> {
+  const rate = cfg.speakingRate ?? 1;
+  const style = rate >= 1.15 ? 'speaking rapidly' : rate >= 1.05 ? 'speaking slightly faster than normal' : rate <= 0.9 ? 'speaking slowly' : '';
+  const res = await fetch(`${GEMINI}/interactions`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': cfg.apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: GEMINI_TTS_MODEL,
+      input: [{ type: 'user_input', content: [{ type: 'text', text, ...(style ? { annotations: [{ type: 'speech_metadata', style }] } : {}) }] }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice: geminiVoice(cfg.voice) }] },
+    }),
+  });
+  if (!res.ok) await failed(res, 'Gemini TTS');
+  const audio = findAudio(await res.json());
+  if (!audio) throw new Error('Gemini TTS ไม่ได้ส่งเสียงกลับมา');
+  const pcm = Buffer.from(audio.data, 'base64');
+  // ค่าเริ่มต้นเป็น WAV 24 kHz ถ้าได้ PCM ดิบ (audio/l16) ให้ใส่หัว WAV เอง
+  if (pcm.subarray(0, 4).toString('latin1') === 'RIFF') return { bytes: pcm, ext: 'wav' };
+  return { bytes: Buffer.concat([wavHeader(pcm.length, 24000), pcm]), ext: 'wav' };
+}
 
 async function failed(res: Response, who: string): Promise<never> {
   let detail = '';
   try {
-    const j = (await res.json()) as { error?: { message?: string }; detail?: { message?: string } | string };
+    type Err = { error?: { message?: string }; detail?: { message?: string } | string };
+    const body = (await res.json()) as Err | Err[];
+    const j = Array.isArray(body) ? (body[0] ?? {}) : body;
     detail = j.error?.message ?? (typeof j.detail === 'string' ? j.detail : j.detail?.message) ?? '';
   } catch {
     /* ไม่ใช่ JSON */
   }
-  // key ที่ขึ้นต้น AQ. (ผูกกับ service account หรือสร้างจาก AI Studio / Vertex) ใช้กับ Text-to-Speech ไม่ได้
+  // key ที่ผูกกับ service account ใช้กับ Cloud Text-to-Speech ไม่ได้ (key AQ. จาก AI Studio ถูกส่งไป Gemini TTS ก่อนถึงตรงนี้)
   if (who === 'Google TTS' && res.status === 401 && /API keys are not supported/i.test(detail)) {
     throw new Error(
-      'Google ไม่รับ key ชนิดนี้กับ Text-to-Speech ต้องใช้ API key แบบมาตรฐาน (ขึ้นต้น AIza)\n' +
-        'สร้างที่ Google Cloud Console → APIs & Services → Credentials → Create credentials → API key ' +
-        'โดยไม่ติ๊ก "Authenticate API calls through a service account" แล้วเปิด Cloud Text-to-Speech API ในโปรเจกต์เดียวกัน',
+      'Google Cloud Text-to-Speech ไม่รับ key ชนิดนี้ ใช้ key จาก Google AI Studio (ขึ้นต้น AQ.) หรือ API key มาตรฐานของ Cloud Console (ขึ้นต้น AIza) แทน',
     );
   }
   const hint = res.status === 401 || res.status === 403 ? ' (ตรวจ API key ในหน้าตั้งค่า)' : '';
@@ -66,6 +137,9 @@ async function failed(res: Response, who: string): Promise<never> {
 }
 
 export async function listVoices(provider: TtsProvider, apiKey: string): Promise<TtsVoice[]> {
+  if (provider === 'google' && isGeminiKey(apiKey)) {
+    return GEMINI_VOICES.map(([name, gender, style]) => ({ id: name, name, detail: style, gender }));
+  }
   if (provider === 'google') {
     const res = await fetch(`${GOOGLE}/voices?languageCode=th-TH`, { headers: { 'X-Goog-Api-Key': apiKey } });
     if (!res.ok) await failed(res, 'Google TTS');
@@ -93,6 +167,7 @@ export async function listVoices(provider: TtsProvider, apiKey: string): Promise
 
 /** เสียงหนึ่งย่อหน้า → ไฟล์เสียงดิบจากผู้ให้บริการ (WAV หรือ MP3) */
 async function synthesize(cfg: TtsConfig, text: string): Promise<{ bytes: Buffer; ext: string }> {
+  if (cfg.provider === 'google' && isGeminiKey(cfg.apiKey)) return synthesizeGemini(cfg, text);
   if (cfg.provider === 'google') {
     const res = await fetch(`${GOOGLE}/text:synthesize`, {
       method: 'POST',
@@ -131,7 +206,7 @@ export async function previewVoice(cfg: TtsConfig, text: string, outBase: string
   return file;
 }
 
-function wavHeader(dataBytes: number): Buffer {
+function wavHeader(dataBytes: number, rate = RATE): Buffer {
   const h = Buffer.alloc(44);
   h.write('RIFF', 0);
   h.writeUInt32LE(36 + dataBytes, 4);
@@ -140,8 +215,8 @@ function wavHeader(dataBytes: number): Buffer {
   h.writeUInt32LE(16, 16);
   h.writeUInt16LE(1, 20);
   h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(RATE, 24);
-  h.writeUInt32LE(RATE * 2, 28);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28);
   h.writeUInt16LE(2, 32);
   h.writeUInt16LE(16, 34);
   h.write('data', 36);
