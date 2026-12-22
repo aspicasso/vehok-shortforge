@@ -46,3 +46,48 @@ describe('writer', () => {
     expect(notes).toBe('ข้ามประเภทแนะนำการซื้อ เพราะข้อมูลราคาไม่พอ');
   });
 });
+
+describe('แต่งบทสองจังหวะ', () => {
+  it('อ่านรายการเรื่องจาก JSON แม้มีข้อความหรือ ``` ครอบ', async () => {
+    const { parseIdeas } = await import('../src/writer.ts');
+    const r = parseIdeas('ได้เลย\n```json\n{"topic":"รถย้อนยุคจีน","ideas":[{"title":"ทำไมหน้าเหมือน Corvette","type":"สาระ","summary":"ลิขสิทธิ์ดีไซน์หมดอายุ"},{"title":""}]}\n```');
+    expect(r.topic).toBe('รถย้อนยุคจีน');
+    expect(r.ideas).toEqual([{ title: 'ทำไมหน้าเหมือน Corvette', type: 'สาระ', summary: 'ลิขสิทธิ์ดีไซน์หมดอายุ' }]);
+    expect(() => parseIdeas('ขอโทษ ทำไม่ได้')).toThrow();
+  });
+
+  it('รหัสตอนมีขีดได้ (PS-00036) และเรียงเลข S ต่อ', () => {
+    const { shorts } = splitBlocks(block('PS036-S1', 'สาระ'), 'PS-00036', 3);
+    expect(shorts[0].name).toBe('PS-00036-S3_สาระ');
+    expect(shorts[0].handoff.id).toBe('PS-00036-S3');
+  });
+});
+
+describe('สแกนโฟลเดอร์ตอนแบบไม่บังคับชื่อไฟล์', () => {
+  it('นับวิดีโอ ข้อความ ซับ จากรากและโฟลเดอร์ย่อย และไม่นับของ ShortForge', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { scanEpisode, writeMeta } = await import('../src/episode.ts');
+    const dir = join(mkdtempSync(join(tmpdir(), 'sf-')), 'PS-00036 รถย้อนยุคจีน');
+    mkdirSync(join(dir, 'Long'), { recursive: true });
+    mkdirSync(join(dir, 'ShortForge', 'script'), { recursive: true });
+    writeFileSync(join(dir, 'a.mp4'), 'x');
+    writeFileSync(join(dir, 'final.mp4'), 'xxxxxxxx');
+    writeFileSync(join(dir, 'Editor-PS036.md'), '# cue');
+    writeFileSync(join(dir, 'Long', 'transcript.txt'), 'hello');
+    writeFileSync(join(dir, 'Long', 'subs.srt'), '1');
+    writeFileSync(join(dir, 'ShortForge', 'script', 'PS-00036-S2_สาระ.txt'), block('PS-00036-S2', 'สาระ'));
+    const ep = await scanEpisode(dir);
+    expect(ep.code).toBe('PS-00036');
+    expect(ep.finalVideo?.endsWith('final.mp4')).toBe(true);
+    expect(ep.sources.videos).toHaveLength(2);
+    expect(ep.sources.texts.map((t) => t.role).sort()).toEqual(['editor', 'transcript']);
+    expect(ep.sources.subs).toHaveLength(1);
+    expect(ep.scripts.map((s) => s.id)).toEqual(['PS-00036-S2']);
+    expect(ep.nextS).toBe(3);
+    expect(ep.missing).toEqual([]);
+    await writeMeta(dir, { topic: 'รถย้อนยุค', topicSource: 'user' });
+    expect((await scanEpisode(dir)).topic).toBe('รถย้อนยุค');
+  });
+});

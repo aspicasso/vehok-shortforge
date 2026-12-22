@@ -17,6 +17,7 @@ export interface TtsVoice {
   id: string;
   name: string;
   detail: string;
+  gender: 'male' | 'female' | '';
 }
 
 export interface TtsConfig {
@@ -52,6 +53,14 @@ async function failed(res: Response, who: string): Promise<never> {
   } catch {
     /* ไม่ใช่ JSON */
   }
+  // key ที่ขึ้นต้น AQ. (ผูกกับ service account หรือสร้างจาก AI Studio / Vertex) ใช้กับ Text-to-Speech ไม่ได้
+  if (who === 'Google TTS' && res.status === 401 && /API keys are not supported/i.test(detail)) {
+    throw new Error(
+      'Google ไม่รับ key ชนิดนี้กับ Text-to-Speech ต้องใช้ API key แบบมาตรฐาน (ขึ้นต้น AIza)\n' +
+        'สร้างที่ Google Cloud Console → APIs & Services → Credentials → Create credentials → API key ' +
+        'โดยไม่ติ๊ก "Authenticate API calls through a service account" แล้วเปิด Cloud Text-to-Speech API ในโปรเจกต์เดียวกัน',
+    );
+  }
   const hint = res.status === 401 || res.status === 403 ? ' (ตรวจ API key ในหน้าตั้งค่า)' : '';
   throw new Error(`${who} ตอบ ${res.status}${hint}${detail ? `: ${detail}` : ''}`);
 }
@@ -64,7 +73,12 @@ export async function listVoices(provider: TtsProvider, apiKey: string): Promise
     const tier = (n: string) => (/Chirp3-HD/.test(n) ? 0 : /Chirp/.test(n) ? 1 : /Neural2|Wavenet/.test(n) ? 2 : 3);
     return (j.voices ?? [])
       .sort((a, b) => tier(a.name) - tier(b.name) || a.name.localeCompare(b.name))
-      .map((v) => ({ id: v.name, name: v.name.replace(/^th-TH-/, ''), detail: v.ssmlGender === 'FEMALE' ? 'หญิง' : v.ssmlGender === 'MALE' ? 'ชาย' : '' }));
+      .map((v) => ({
+        id: v.name,
+        name: v.name.replace(/^th-TH-/, ''),
+        detail: /Chirp3-HD/.test(v.name) ? 'เสียงธรรมชาติ' : /Neural2|Wavenet/.test(v.name) ? 'เสียงดี' : 'มาตรฐาน',
+        gender: v.ssmlGender === 'FEMALE' ? ('female' as const) : v.ssmlGender === 'MALE' ? ('male' as const) : ('' as const),
+      }));
   }
   const res = await fetch(`${ELEVEN}/voices`, { headers: { 'xi-api-key': apiKey } });
   if (!res.ok) await failed(res, 'ElevenLabs');
@@ -72,7 +86,8 @@ export async function listVoices(provider: TtsProvider, apiKey: string): Promise
   return (j.voices ?? []).map((v) => ({
     id: v.voice_id,
     name: v.name,
-    detail: [v.labels?.gender, v.labels?.accent, v.category].filter(Boolean).join(' · '),
+    detail: [v.labels?.accent, v.category].filter(Boolean).join(' · '),
+    gender: v.labels?.gender === 'female' ? ('female' as const) : v.labels?.gender === 'male' ? ('male' as const) : ('' as const),
   }));
 }
 
@@ -104,6 +119,16 @@ async function synthesize(cfg: TtsConfig, text: string): Promise<{ bytes: Buffer
   });
   if (!res.ok) await failed(res, 'ElevenLabs');
   return { bytes: Buffer.from(await res.arrayBuffer()), ext: 'mp3' };
+}
+
+/** เสียงตัวอย่างสั้นๆ ให้ผู้ใช้ฟังก่อนเลือก (ไฟล์ดิบจากผู้ให้บริการ) */
+export async function previewVoice(cfg: TtsConfig, text: string, outBase: string): Promise<string> {
+  if (!cfg.voice) throw new Error('ยังไม่ได้เลือกเสียงพากย์');
+  const { bytes, ext } = await synthesize(cfg, text);
+  const file = `${outBase}.${ext}`;
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, bytes);
+  return file;
 }
 
 function wavHeader(dataBytes: number): Buffer {
